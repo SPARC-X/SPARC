@@ -59,7 +59,7 @@ int CheFSI_use_EVA = -1;
 void SQ3(SPARC_OBJ *pSPARC, int spn_i)
 {
     int rank;
-    double t1, t2, t3, lmin, lmax, send[2];
+    double t1, t2, t3, lmin = 0.0, lmax = 0.0, send[2];
     CHEBCOMP *cc = pSPARC->ChebComp+spn_i;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
 
@@ -300,6 +300,8 @@ void DP_Dist2SQ3(SPARC_OBJ *pSPARC)
     pdgemr2d_(&pSPARC->Nstates, &pSPARC->Nstates, pSPARC->Hp_cmc, &ONE, &ONE, 
               pSPARC->desc_Hp_cmc, pSPARC->Hp_SQ3, &ONE, &ONE, pSPARC->desc_Hp_SQ3, 
               &pSPARC->ictxt_kptcomm);
+#else
+    (void) pSPARC;
 #endif // #if defined(USE_MKL) || defined(USE_SCALAPACK)
 }
 
@@ -318,6 +320,8 @@ void Dist2SQ3(SPARC_OBJ *pSPARC)
     
     if (pSPARC->Dscomm != MPI_COMM_NULL)
         MPI_Bcast(pSPARC->Hp_cmc, pSPARC->Nstates*pSPARC->Nstates, MPI_DOUBLE, 0, pSPARC->Dscomm);
+#else
+    (void) pSPARC;
 #endif // #if defined(USE_MKL) || defined(USE_SCALAPACK)    
 }
 #endif 
@@ -423,6 +427,8 @@ void Lanczos_dense(const double *A, double *lmin, double *lmax, const int *descA
     free(L);
     free(M);
 
+#else
+    (void) A; (void) lmin; (void) lmax; (void) descA; (void) mV; (void) nV; (void) comm; (void) tol; (void) maxit;
 #endif //(#if defined(USE_MKL) || defined(USE_SCALAPACK))    
 }
 
@@ -690,6 +696,8 @@ void SubDensMat(SPARC_OBJ *pSPARC, double *Ds, const double lambda_f, CHEBCOMP *
     }
     #endif
     (void)t0; (void)t1; (void)t2; // timers are only printed in DEBUG mode
+#else
+    (void) pSPARC; (void) Ds; (void) lambda_f; (void) cc;
 #endif //(#if defined(USE_MKL) || defined(USE_SCALAPACK))
 }
 
@@ -698,12 +706,11 @@ void SubDensMat(SPARC_OBJ *pSPARC, double *Ds, const double lambda_f, CHEBCOMP *
  */
 void update_rho_sq3(SPARC_OBJ *pSPARC, double *rho)
 {
+#if defined(USE_MKL) || defined(USE_SCALAPACK)
     int Nd = pSPARC->Nd_d_dmcomm;
     int Ns = pSPARC->Nstates;
     int nstart = pSPARC->band_start_indx;
     int nend = pSPARC->band_end_indx;	
-
-#if defined(USE_MKL) || defined(USE_SCALAPACK)
 
     int i, n, ONE = 1, count, rank=0;
     double alpha = 1.0, beta = 0.0;
@@ -779,6 +786,8 @@ void update_rho_sq3(SPARC_OBJ *pSPARC, double *rho)
 (void)ONE;
 (void)Ns;
 (void)rank;
+#else
+    (void) pSPARC; (void) rho;
 #endif //(#if defined(USE_MKL) || defined(USE_SCALAPACK))  
 }
 

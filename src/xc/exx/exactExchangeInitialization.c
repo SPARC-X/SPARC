@@ -105,12 +105,25 @@ void init_exx(SPARC_OBJ *pSPARC) {
                     k1 = k2 = k3 = 0;
                 }
                 pSPARC->kron_lap_exx[i] = (KRON_LAP *) malloc(sizeof(KRON_LAP));
-                if (pSPARC->BC == 1) {
+                if (pSPARC->cell_typ != 0) {
+                    // non-orthogonal cell: periodic in all three directions, plane-wave basis
+                    init_kron_Lap_nonorth(pSPARC, pSPARC->Nx, pSPARC->Ny, pSPARC->Nz,
+                        k1, k2, k3, pSPARC->kron_lap_exx[i]);
+                } else if (pSPARC->BC == 1) {
                     init_kron_Lap(pSPARC, pSPARC->Nx, pSPARC->Ny, pSPARC->Nz, 
                         pSPARC->BCx, pSPARC->BCy, pSPARC->BCz, k1, k2, k3, pSPARC->isGammaPoint, pSPARC->kron_lap_exx[i]);
                 } else {
                     init_kron_Lap(pSPARC, pSPARC->Nx, pSPARC->Ny, pSPARC->Nz, 
                         0, 0, 0, k1, k2, k3, pSPARC->isGammaPoint, pSPARC->kron_lap_exx[i]);
+                }
+                if (pSPARC->BC != 1) {
+                    // periodic BC: kernels of this shift with singularity removal, then the eigenvalue arrays are not needed
+                    KRON_LAP *kl = pSPARC->kron_lap_exx[i];
+                    for (int j = 0; j < pSPARC->Nd; j++)
+                        singularity_remooval_const(pSPARC, -kl->eig[j], pSPARC->pois_const + j + i*pSPARC->Nd,
+                            pSPARC->pois_const_stress + j + i*pSPARC->Nd, pSPARC->pois_const_stress2 + j + i*pSPARC->Nd,
+                            pSPARC->pois_const_press + j + i*pSPARC->Nd);
+                    free(kl->eig); free(kl->inv_eig); kl->eig = kl->inv_eig = NULL;
                 }
             }
             if (pSPARC->BC == 1) {
@@ -119,9 +132,6 @@ void init_exx(SPARC_OBJ *pSPARC) {
                 pSPARC->MpExp_exx = (MPEXP_OBJ *) malloc(sizeof(MPEXP_OBJ));
                 init_multipole_expansion(pSPARC, pSPARC->MpExp_exx, 
                     pSPARC->Nx, pSPARC->Ny, pSPARC->Nz, pSPARC->Nx, pSPARC->Ny, pSPARC->Nz, DMVertices, MPI_COMM_SELF);
-            } else {
-                // periodic BC needs singularity removal
-                compute_pois_kron_cons(pSPARC);
             }
         }
     }
@@ -160,7 +170,7 @@ void allocate_singularity_removal_const(SPARC_OBJ *pSPARC)
             assert(pSPARC->pois_const_stress2 != NULL);
         }
     } else if (pSPARC->Calc_pres == 1) {
-        if (pSPARC->ExxDivFlag != 0) {
+        if (pSPARC->ExxDivFlag != 0 || pSPARC->hyb_range_fock > 0) {   // spherical truncation: needed only with screening
             pSPARC->pois_const_press = (double *)malloc(sizeof(double) * len);
             assert(pSPARC->pois_const_press != NULL);
         }
@@ -169,8 +179,126 @@ void allocate_singularity_removal_const(SPARC_OBJ *pSPARC)
 
 
 /**
+ * @brief   Faddeeva function w(z) = exp(-z^2) erfc(-iz) for Im(z) > 0: Laplace continued fraction for |z| >= 8,
+ *          otherwise the rational approximation of J.A.C. Weideman, SIAM J. Numer. Anal. 31 (1994) 1497 (N = 32)
+ */
+static double _Complex Faddeeva_w(double _Complex z)
+{
+    if (cabs(z) >= 8.0) {
+        double _Complex r = 0.0;
+        for (int n = 60; n >= 1; n--) r = (0.5 * n) / (z - r);
+        return I / (sqrt(M_PI) * (z - r));
+    }
+    enum { NW = 32, MW = 64 };
+    static double a[NW];
+    static int init = 0;
+    const double L = sqrt(NW / sqrt(2.0));
+    if (!init) {
+        for (int n = 1; n <= NW; n++) {
+            double s = L * L;                                   // exp(-t^2) (L^2 + t^2) at t = 0
+            for (int k = 1; k < MW; k++) {
+                double t = L * tan(k * M_PI / (2.0 * MW));
+                s += 2.0 * exp(-t * t) * (L * L + t * t) * cos(M_PI * k * n / MW);
+            }
+            a[n-1] = s / (2.0 * MW);
+        }
+        init = 1;
+    }
+    double _Complex d = L - I * z, Z = (L + I * z) / d, p = 0.0;
+    for (int n = NW - 1; n >= 0; n--) p = p * Z + a[n];
+    return 2.0 * p / (d * d) + 1.0 / (sqrt(M_PI) * d);
+}
+
+
+/**
+ * @brief   Moments m[j] = int_0^R r^(2j+1) erfc(omega r) dr, j = 0, ..., nm-1, by 64-point Gauss-Legendre quadrature
+ */
+static void erfc_moments(double R, double omega, int nm, double *m)
+{
+    enum { NG = 64 };
+    static double xg[NG], wg[NG];
+    static int init = 0;
+    if (!init) {                                                // nodes and weights on [-1, 1], Newton on the Legendre recurrence
+        for (int i = 0; i < NG / 2; i++) {
+            double z = cos(M_PI * (i + 0.75) / (NG + 0.5)), z1, pp;
+            do {
+                double p1 = 1.0, p2 = 0.0;
+                for (int j = 1; j <= NG; j++) {
+                    double p3 = p2; p2 = p1;
+                    p1 = ((2.0 * j - 1.0) * z * p2 - (j - 1.0) * p3) / j;
+                }
+                pp = NG * (z * p1 - p2) / (z * z - 1.0);
+                z1 = z;
+                z = z1 - p1 / pp;
+            } while (fabs(z - z1) > 1e-14);
+            xg[i] = -z; xg[NG-1-i] = z;
+            wg[i] = wg[NG-1-i] = 2.0 / ((1.0 - z * z) * pp * pp);
+        }
+        init = 1;
+    }
+    for (int j = 0; j < nm; j++) m[j] = 0.0;
+    for (int i = 0; i < NG; i++) {
+        double r = 0.5 * R * (xg[i] + 1.0), f = 0.5 * R * wg[i] * erfc(omega * r) * r;
+        for (int j = 0; j < nm; j++) {
+            m[j] += f;
+            f *= r * r;
+        }
+    }
+}
+
+
+/**
+ * @brief   Spherical truncation at r = R of the screened interaction erfc(omega r)/r (HSE):
+ *          V(G) = 4 pi int_0^R r erfc(omega r) j0(Gr) dr = 4 pi/G^2 [1 - erfc(omega R) cos(GR) - E],
+ *          E = exp(-G^2/(4 omega^2)) Re erf(omega R + iG/(2 omega))
+ *            = exp(-G^2/(4 omega^2)) - exp(-omega^2 R^2) Re[exp(-iGR) w(-G/(2 omega) + i omega R)],
+ *          and for stress and pressure Vs = -dV/dG^2, Vs2 = (R/6) dV/dR, Vp = G^2 Vs + 3 Vs2.
+ *          GR < 1: Taylor series in G^2 with the moments of erfc(omega r) (the closed form cancels there).
+ *          It reduces to the spherical truncation of 1/r for omega -> 0 and to the erfc kernel for R -> infinity.
+ */
+static void spherical_screened_const(double G2, double R, double omega, double *V, double *Vs, double *Vs2, double *Vp)
+{
+    double ec = erfc(omega * R);
+    if (fabs(G2) <= 1e-4) {                                     // G = 0 values
+        double m[2];
+        erfc_moments(R, omega, 2, m);
+        *V = 4 * M_PI * m[0];
+        *Vs = 4 * M_PI * m[1] / 6;
+        *Vs2 = 4 * M_PI * R * R * ec / 6;
+        *Vp = 3 * (*Vs2);
+        return;
+    }
+    double G = sqrt(G2), x = G * R;
+    *Vs2 = 4 * M_PI * ec * (x / 2) * sin(x) / G2 / 3;
+    if (x < 1.0) {
+        enum { NS = 13 };
+        double m[NS], fact = 1.0, g = 1.0, sv = 0.0, ss = 0.0;  // fact = (2n+1)!, g = G^(2n)
+        erfc_moments(R, omega, NS, m);
+        for (int n = 0; n < NS; n++) {
+            if (n > 0) fact *= (2.0 * n) * (2.0 * n + 1.0);
+            double t = m[n] / fact;
+            sv += ((n % 2) ? -1.0 : 1.0) * g * t;
+            if (n > 0) ss += ((n % 2) ? 1.0 : -1.0) * n * (g / G2) * t;
+            g *= G2;
+        }
+        *V = 4 * M_PI * sv;
+        *Vs = 4 * M_PI * ss;
+    } else {
+        double e2 = exp(-omega * omega * R * R);
+        double _Complex wz = Faddeeva_w(-G / (2 * omega) + I * omega * R);
+        double E = exp(-G2 / (4 * omega * omega)) - e2 * creal(cexp(-I * x) * wz);
+        double A = 1.0 - ec * cos(x) - E;
+        double dA = R * ec * sin(x) + G / (2 * omega * omega) * E - e2 / (omega * sqrt(M_PI)) * sin(x);
+        *V = 4 * M_PI * A / G2;
+        *Vs = 4 * M_PI * (A / (G2 * G2) - dA / (2 * G2 * G));
+    }
+    *Vp = G2 * (*Vs) + 3 * (*Vs2);
+}
+
+
+/**
  * @brief   singularity removal calculation
- * 
+ *
  *          Spherical Cutoff - Method by James Spencer and Ali Alavi 
  *          DOI: 10.1103/PhysRevB.77.193110
  *          Auxiliary function - Method by Gygi and Baldereschi
@@ -187,8 +315,19 @@ void singularity_remooval_const(SPARC_OBJ *pSPARC, double G2, double *sr_const,
     double omega = pSPARC->hyb_range_fock;
     double omega2 = omega * omega;
 
+    // spherical truncation of the screened interaction (HSE)
+    if (pSPARC->ExxDivFlag == 0 && omega > 0) {
+        double V, Vs, Vs2, Vp;
+        spherical_screened_const(G2, R_c, omega, &V, &Vs, &Vs2, &Vp);
+        *sr_const = V;
+        if (pSPARC->Calc_stress == 1) {
+            *sr_const_stress = Vs;
+            *sr_const_stress2 = Vs2;
+        } else if (pSPARC->Calc_pres == 1) {
+            *sr_const_press = Vp;
+        }
     // spherical truncation
-    if (pSPARC->ExxDivFlag == 0) {        
+    } else if (pSPARC->ExxDivFlag == 0) {
         double G4 = G2*G2;
         double x = R_c*sqrt(G2);
         if (fabs(G2) > 1e-4) {

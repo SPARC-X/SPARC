@@ -1249,21 +1249,21 @@ For higher temperature, smaller values of \texttt{SQ3\_NPL} are generally more e
     \end{block}
     
     \begin{block}{Default}
-    KRON
+    FFT
     \end{block}
-    
+
     \column{0.4\linewidth}
     \begin{block}{Unit}
     No unit
     \end{block}
-    
+
     \begin{block}{Example}
     \texttt{EXX\_METHOD}: FFT
     \end{block}
     \end{columns}
-    
+
     \begin{block}{Description}
-    Method to solve the Poisson's equations in exact exchange. Options include KRON (Laplacian using kronecker product) and FFFT (FFT to solve in Fourier space). Now, KRON is only available for orthogonal periodic cell on gamma point and dirichlet molecule using PBE0. Generally, KRON way is faster than FFT, while FFT is faster on certain type of grid with even number of grid points each direction etc. 
+    Method to solve the Poisson's equations in exact exchange. Options are FFT (solution in Fourier space, requires MKL or FFTW) and KRON (finite-difference Laplacian in Kronecker-product form). KRON is available for orthogonal and non-orthogonal cells, at the Gamma point and with k-points, and for isolated systems. KRON with HSE is not supported for isolated systems (Dirichlet boundary conditions in all directions).
     \end{block}
     
     \end{frame}

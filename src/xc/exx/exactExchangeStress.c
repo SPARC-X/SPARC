@@ -19,6 +19,8 @@
 
 #include "exactExchange.h"
 #include "exactExchangeKpt.h"
+#include "exactExchangeKronKernels.h"
+#include "exactExchangeKronOpt.h"
 #include "exactExchangeStress.h"
 #include "gradVecRoutines.h"
 #include "gradVecRoutinesKpt.h"
@@ -340,6 +342,15 @@ void solve_allpair_poissons_equation_stress(SPARC_OBJ *pSPARC,
             }
         }
 
+        if (exx_half_ok(pSPARC) && exx_pw_basis_ok(pSPARC)) {   // all stress sums from rho_hat: no solve, no gradients
+            double *w = (double *) malloc(sizeof(double) * (count - base + 1));
+            for (int c = base; c < count; c++)
+                w[c - base] = occ[rhs_list_i[c] + band_start_indx] * occ[rhs_list_j[c] + band_start_indx_source];
+            exx_half_sums(pSPARC, 0, rhs, count - base, DMnd, w, NULL, NULL, pSPARC->pois_const_stress,
+                          mflag == 0 ? pSPARC->pois_const_stress2 : NULL, NULL, stress_exx, comm);
+            free(w);
+            continue;
+        }
         // Solve all Poisson's equation 
         poissonSolve(pSPARC, rhs, pSPARC->pois_const_stress, count-base, DMnd, phi, comm);
         
@@ -840,6 +851,22 @@ void solve_allpair_poissons_equation_stress_kpt(SPARC_OBJ *pSPARC, double _Compl
             }
         }
         
+        if (exx_half_ok(pSPARC) && exx_pw_basis_ok(pSPARC)) {   // stress sums from rho_hat (plane-wave bases only)
+            int nc = count - base;
+            double *w = (double *) malloc(sizeof(double) * (nc + 1));
+            int *sidx = (int *) malloc(sizeof(int) * (nc + 1));
+            int sh = pSPARC->Kptshift_map[kpt_k_ + kpt_q * pSPARC->Nkpts_sym];
+            for (int c = base; c < count; c++) {
+                double oj = occ[rhs_list_j[c] + band_start_indx_source + ll * Ns];
+                double oi = occ[rhs_list_i[c] + pSPARC->band_start_indx + kpt_k_ * Ns];
+                w[c - base] = pSPARC->kptWts_hf * pSPARC->kptWts_loc[kpt_k] / pSPARC->Nkpts * oi * oj;
+                sidx[c - base] = sh ? sh - 1 : pSPARC->Nkpts_shift - 1;
+            }
+            exx_half_sums(pSPARC, 1, rhs, nc, DMnd, w, sidx, NULL, pSPARC->pois_const_stress,
+                          mflag == 0 ? pSPARC->pois_const_stress2 : NULL, NULL, stress_exx, comm);
+            free(w); free(sidx);
+            continue;
+        }
         // Solve all Poisson's equation 
         poissonSolve_kpt(pSPARC, rhs, pSPARC->pois_const_stress, count-base, DMnd, phi, kpt_k_, kpt_q, comm);
 

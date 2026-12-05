@@ -70,7 +70,7 @@ void Calculate_exact_exchange_pressure_linear(SPARC_OBJ *pSPARC)
     mflag = pSPARC->ExxDivFlag;
     /********************************************************************/    
     
-    if (mflag == 0) {
+    if (mflag == 0 && pSPARC->hyb_range_fock <= 0) {   // spherical truncation of 1/r: no uncounted term (with screening there is)
         pSPARC->pres_exx = 0;
 #ifdef DEBUG    
     if (!grank){
@@ -321,7 +321,7 @@ void Calculate_exact_exchange_pressure_kpt(SPARC_OBJ *pSPARC)
     mflag = pSPARC->ExxDivFlag;
     /********************************************************************/
     mflag = pSPARC->ExxDivFlag;
-    if (mflag == 0) {
+    if (mflag == 0 && pSPARC->hyb_range_fock <= 0) {   // spherical truncation of 1/r: no uncounted term (with screening there is)
         pSPARC->pres_exx = 0;
 #ifdef DEBUG    
     if (!grank){

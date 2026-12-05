@@ -2893,11 +2893,11 @@ void SPARC_copy_input(SPARC_OBJ *pSPARC, SPARC_INPUT_OBJ *pSPARC_Input) {
             "Or you can stop using vdW-DF by setting other exchange-correlation functionals.\n" RESET);
         exit(EXIT_FAILURE); 
     }
-    if (pSPARC->usefock == 1 && pSPARC->ExxMethod == 0){
+    if (pSPARC->usefock == 1 && pSPARC->ExxMethod <= 0 && !pSPARC->sqAmbientFlag && !pSPARC->sqHighTFlag){
         if (rank == 0)
-            printf(RED "WARNING: To use hybrid functionals like PBE0 or HF with FFT way, please turn on MKL or FFTW in makefile!\n"
-                       "         Now switch to Kronecker product way.\n" RESET);
-        pSPARC->ExxMethod = 1;
+            printf(RED "ERROR: Hybrid functionals with EXX_METHOD: FFT (the default) need MKL or FFTW turned on in makefile!\n"
+                       "       Please rebuild with MKL or FFTW, or use EXX_METHOD: KRON.\n" RESET);
+        exit(EXIT_FAILURE);
     }
 #endif // #if !defined(USE_MKL) && !defined(USE_FFTW)
 
@@ -2983,12 +2983,18 @@ void SPARC_copy_input(SPARC_OBJ *pSPARC, SPARC_INPUT_OBJ *pSPARC_Input) {
             if (pSPARC->ExxMethod < 0) {
                 pSPARC->ExxMethod = 0; // default FFT way
             } else {
-                if (pSPARC->ExxMethod == 1 && pSPARC->cell_typ != 0) { // kronecker product Lap way
+                if (pSPARC->ExxMethod == 1 && pSPARC->cell_typ > 17) { // kronecker product Lap way
                     if (!rank) {
-                        printf(YEL "WARNING: KRON method only supports orthogonal cell in this version of hybrid implementation. Changed to FFT method.\n" RESET);
-                    }                    
+                        printf(YEL "WARNING: KRON method only supports orthogonal and non-orthogonal cells in this version of hybrid implementation. Changed to FFT method.\n" RESET);
+                    }
                     pSPARC->ExxMethod = 0;
                 } 
+            }
+            if (pSPARC->ExxMethod == 1 && pSPARC->BC == 1 && strcmpi(pSPARC->XC,"HSE") == 0) { // isolated system: KRON has no erfc screening
+                if (!rank) {
+                    printf(RED "ERROR: KRON method does not support HSE for isolated systems (Dirichlet BC in all directions). Please use EXX_METHOD: FFT (needs MKL or FFTW).\n" RESET);
+                }
+                exit(EXIT_FAILURE);
             }
             // singularity method
             if (pSPARC->ExxDivFlag < 0) {
@@ -4032,7 +4038,7 @@ void write_output_init(SPARC_OBJ *pSPARC) {
     }
 
     fprintf(output_fp,"***************************************************************************\n");
-    fprintf(output_fp,"*                     SPARC (version November 23, 2026)                    *\n");
+    fprintf(output_fp,"*                     SPARC (version December 5, 2026)                     *\n");
     fprintf(output_fp,"*   Copyright (c) 2020 Material Physics & Mechanics Group, Georgia Tech   *\n");
     fprintf(output_fp,"*           Distributed under GNU General Public License 3 (GPL)          *\n");
     fprintf(output_fp,"*                   Start time: %s                  *\n",c_time_str);
