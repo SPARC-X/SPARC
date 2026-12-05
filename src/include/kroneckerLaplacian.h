@@ -18,8 +18,15 @@
 /**
  * @brief   initialize matrices and eigenvalues for Laplacian using kronecker product
  */
-void init_kron_Lap(SPARC_OBJ *pSPARC, int Nx, int Ny, int Nz, 
+void init_kron_Lap(SPARC_OBJ *pSPARC, int Nx, int Ny, int Nz,
     int BCx, int BCy, int BCz, double k1, double k2, double k3, int isGammaPoint, KRON_LAP *kron_lap);
+
+/**
+ * @brief   initialize the (Bloch-)periodic Laplacian of a non-orthogonal cell using kronecker
+ *          product, in the complex plane-wave basis (also at the Gamma point)
+ */
+void init_kron_Lap_nonorth(SPARC_OBJ *pSPARC, int Nx, int Ny, int Nz,
+    double k1, double k2, double k3, KRON_LAP *kron_lap);
 
 /**
  * @brief   Eigen decomposition of 1D Laplacian matrix with Dirichlet BC

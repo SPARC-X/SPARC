@@ -159,7 +159,7 @@ OBJSC = main.o initialization.o readfiles.o atomdata.o parallelization.o relax.o
         xc/mgga/mGGAinitialization.o xc/mgga/mGGAfinalization.o xc/mgga/mGGAtauTransferTauVxc.o  \
         xc/mgga/mGGAstress.o \
         xc/exx/exactExchange.o xc/exx/exactExchangeKpt.o xc/exx/exactExchangeInitialization.o      \
-        xc/exx/exactExchangeFinalization.o xc/exx/exactExchangeStress.o                            \
+        xc/exx/exactExchangeFinalization.o xc/exx/exactExchangeStress.o xc/exx/exactExchangeKronKernels.o xc/exx/exactExchangeKronOpt.o                            \
         xc/exx/exactExchangePressure.o xc/exx/exactExchangeEnergyDensity.o \
         linearScaling/sq.o linearScaling/sqInitialization.o linearScaling/sqFinalization.o linearScaling/sqEnergy.o\
         linearScaling/sqDensity.o linearScaling/sqNlocVecRoutines.o linearScaling/sqParallelization.o linearScaling/sqProperties.o\

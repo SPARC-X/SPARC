@@ -44,6 +44,8 @@
 #include "tools.h"
 #include "parallelization.h"
 #include "kroneckerLaplacian.h"
+#include "exactExchangeKronKernels.h"
+#include "exactExchangeKronOpt.h"
 
 #ifdef ACCELGT
 #include "cuda_accel_kpt.h"
@@ -134,6 +136,8 @@ void solving_for_Xi_kpt(SPARC_OBJ *pSPARC,
 
     // starts to create Xi
     memset(Xi_kpt, 0, sizeof(double _Complex) * size_k_xi * pSPARC->Nkpts_kptcomm);
+    const int psym = exx_pairsym_ok(pSPARC);   // each pair solve also gives its partner pair (kernel even in k - q)
+    if (psym) exx_pairsym_begin(pSPARC, occ_outer);
     double _Complex *psi_storage1_kpt, *psi_storage2_kpt = NULL;
     psi_storage1_kpt = (double _Complex *) malloc(sizeof(double _Complex) * DMnd * Nband * Nkpthf_red_max);
     assert(psi_storage1_kpt != NULL);
@@ -230,6 +234,7 @@ void solving_for_Xi_kpt(SPARC_OBJ *pSPARC,
                         if (pSPARC->spin_typ == 1) occ += spinor * pSPARC->Nkpts_sym * Ns;
                         // solve poisson's equations 
                         for (int kpt_k = 0; kpt_k < pSPARC->Nkpts_kptcomm; kpt_k ++) {
+                            if (psym) { exx_pairsym_solve(pSPARC, Nband_M, psi+spinor*DMnd, DMndsp, sendbuff_band, DMnd, occ, occ_outer, kpt_k, kpt_q); continue; }
                             solve_allpair_poissons_equation_apply2Xi_kpt(pSPARC, Nband_M, 
                                 psi+spinor*DMnd, DMndsp, sendbuff_band, DMnd, occ, Xi_kpt+spinor*DMnd, DMndsp, kpt_k, kpt_q, rep_band);
                         }
@@ -238,6 +243,7 @@ void solving_for_Xi_kpt(SPARC_OBJ *pSPARC,
             }
         }
     }
+    if (psym) exx_pairsym_end(pSPARC, Xi_kpt);
     free(psi_storage1_kpt);
     if (reps_kpt > 0) {
         free(psi_storage2_kpt);
@@ -494,8 +500,13 @@ void evaluate_exact_exchange_potential_kpt(SPARC_OBJ *pSPARC, double _Complex *X
             }
         }
 
-        // Solve all Poisson's equation 
-        poissonSolve_kpt(pSPARC, rhs, pSPARC->pois_const, count-base, DMnd, sol, kpt_k + pSPARC->kpt_start_indx, l, comm);
+        // Solve all Poisson's equation: a batch can mix q-points, so solve each run of constant q with its own k - q shift
+        for (int c0 = base; c0 < count; ) {
+            int c1 = c0; while (c1 < count && rhs_list_l[c1] == rhs_list_l[c0]) c1++;
+            poissonSolve_kpt(pSPARC, rhs + (size_t) (c0 - base) * DMnd, pSPARC->pois_const, c1 - c0, DMnd,
+                             sol + (size_t) (c0 - base) * DMnd, kpt_k + pSPARC->kpt_start_indx, rhs_list_l[c0], comm);
+            c0 = c1;
+        }
 
         // Apply exact exchange potential to vector X
         for (count = batch_num_rhs*loop; count < min(batch_num_rhs*(loop+1),num_rhs); count++) {
@@ -673,8 +684,31 @@ void evaluate_exact_exchange_energy_kpt(SPARC_OBJ *pSPARC) {
                         }
                     }
 
-                    // Solve all Poisson's equation 
-                    poissonSolve_kpt(pSPARC, rhs, pSPARC->pois_const, count-base, DMnd, sol, m + pSPARC->kpt_start_indx, l, comm);
+                    if (exx_half_ok(pSPARC)) {    // energy from rho_hat, each column with its own k - q shift
+                        int nc = count - base;
+                        double *w = (double *) malloc(sizeof(double) * (nc + 1)), e = 0;
+                        int *sidx = (int *) malloc(sizeof(int) * (nc + 1));
+                        for (int c = base; c < count; c++) {
+                            int ci = rhs_list_i[c], cj = rhs_list_j[c], cl = rhs_list_l[c], cm = rhs_list_m[c];
+                            double oi = occ_outer[pSPARC->band_start_indx + ci + (cm + pSPARC->kpt_start_indx) * Ns];
+                            double oj = occ_outer[cj + pSPARC->kpthf_ind[cl] * Ns];
+                            w[c - base] = pSPARC->kptWts_hf * pSPARC->kptWts_loc[cm] / pSPARC->Nkpts * oi * oj;
+                            int sh = pSPARC->Kptshift_map[(cm + pSPARC->kpt_start_indx) + cl * pSPARC->Nkpts_sym];
+                            sidx[c - base] = sh ? sh - 1 : pSPARC->Nkpts_shift - 1;
+                        }
+                        exx_half_sums(pSPARC, 1, rhs, nc, DMnd, w, sidx, pSPARC->pois_const, NULL, NULL, &e, NULL, comm);
+                        if (size > 1) MPI_Allreduce(MPI_IN_PLACE, &e, 1, MPI_DOUBLE, MPI_SUM, pSPARC->dmcomm);
+                        pSPARC->Eexx += e;
+                        free(w); free(sidx);
+                        continue;
+                    }
+                    // Solve all Poisson's equation: one solve per run of constant (k, q), each with its own shift
+                    for (int c0 = base; c0 < count; ) {
+                        int c1 = c0; while (c1 < count && rhs_list_l[c1] == rhs_list_l[c0] && rhs_list_m[c1] == rhs_list_m[c0]) c1++;
+                        poissonSolve_kpt(pSPARC, rhs + (size_t) (c0 - base) * DMnd, pSPARC->pois_const, c1 - c0, DMnd,
+                                         sol + (size_t) (c0 - base) * DMnd, rhs_list_m[c0] + pSPARC->kpt_start_indx, rhs_list_l[c0], comm);
+                        c0 = c1;
+                    }
 
                     for (count = batch_num_rhs*loop; count < min(batch_num_rhs*(loop+1),num_rhs); count++) {
                         i = rhs_list_i[count];
@@ -833,7 +867,7 @@ void poissonSolve_kpt(SPARC_OBJ *pSPARC, double _Complex *rhs, double *pois_cons
     pSPARC->Exxtime_comm += (t2-t1);
 #endif  
         // rhs_full needs rearrangement
-        block_dp_to_cart((void *) rhs_loc, ncolp, DMVertices, rdispls, size, 
+        exx_block_dp_to_cart((void *) rhs_loc, ncolp, DMVertices, rdispls, size, 
                         Nx, Ny, Nd, (void *) rhs_loc_order, sizeof(double _Complex));
 
         free(rhs_loc);
@@ -871,7 +905,7 @@ void poissonSolve_kpt(SPARC_OBJ *pSPARC, double _Complex *rhs, double *pois_cons
         assert(sol_loc_order != NULL);
 
         // sol_loc needs rearrangement
-        cart_to_block_dp((void *) sol_loc, ncolp, DMVertices, size, 
+        exx_cart_to_block_dp((void *) sol_loc, ncolp, DMVertices, size, 
                         Nx, Ny, Nd, (void *) sol_loc_order, sizeof(double _Complex));
 
 #ifdef DEBUG
@@ -1003,6 +1037,15 @@ void pois_kron_kpt(SPARC_OBJ *pSPARC, double _Complex *rhs, double *pois_const,
     int *Kptshift_map = pSPARC->Kptshift_map;
     /********************************************************************/
 
+    if (16 * (size_t) Nd > exx_cache_budget()) {   // a field larger than the cache budget: cache-blocked solve
+        int l = Kptshift_map(kpt_k, kpt_q);
+        KRON_LAP* kl = pSPARC->kron_lap_exx[l ? l - 1 : pSPARC->Nkpts_shift - 1];
+        double *alpha = pois_const + (size_t) Nd * (l ? l - 1 : pSPARC->Nkpts_shift - 1);
+        for (int n = 0; n < ncol; n++)
+            kron_cplx_blocked(Nx, Ny, Nz, kl->Vx_kpt, kl->Vy_kpt, kl->Vz_kpt, kl->VyH_kpt, kl->VzH_kpt,
+                              NULL, rhs + (size_t) n * Nd, alpha, NULL, sol + (size_t) n * Nd, exx_cache_budget());
+        return;
+    }
     for (int n = 0; n < ncol; n++) {        
         int l = Kptshift_map(kpt_k, kpt_q);
         KRON_LAP* kron_lap; double *alpha;

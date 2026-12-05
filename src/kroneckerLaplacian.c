@@ -113,6 +113,89 @@ void init_kron_Lap(SPARC_OBJ *pSPARC, int Nx, int Ny, int Nz,
 
 
 /**
+ * @brief   Kronecker product form of the (Bloch-)periodic Laplacian of a non-orthogonal cell
+ *
+ *          The 1D bases are the discrete plane waves V(j,m) = exp(i*theta_m*j)/sqrt(N), with
+ *          theta_m = (2*pi*m + k*L)/N. They diagonalize both the 2nd and the 1st derivative
+ *          stencils, so the mixed derivative terms of the non-orthogonal Laplacian are diagonal too:
+ *          eig = sum_a [D2_a(0) + 2 sum_p D2_a(p) cos(p theta_a)] - 8 sum_{a<b} T_ab s_a s_b,
+ *          s_a = sum_p D1_a(p) sin(p theta_a), with the mixed terms that the Laplacian of this
+ *          cell type includes. The complex arrays are used also at the Gamma point (isGammaPoint = 0).
+ */
+void init_kron_Lap_nonorth(SPARC_OBJ *pSPARC, int Nx, int Ny, int Nz,
+    double k1, double k2, double k3, KRON_LAP *kron_lap)
+{
+    int N[3] = {Nx, Ny, Nz};
+    int Nd = kron_lap->Nd = Nx * Ny * Nz;
+    int FDn = pSPARC->order / 2;
+    double kL[3] = {k1*pSPARC->range_x, k2*pSPARC->range_y, k3*pSPARC->range_z};
+    double *D2[3] = {pSPARC->D2_stencil_coeffs_x, pSPARC->D2_stencil_coeffs_y, pSPARC->D2_stencil_coeffs_z};
+    double *D1[3] = {pSPARC->D1_stencil_coeffs_x, pSPARC->D1_stencil_coeffs_y, pSPARC->D1_stencil_coeffs_z};
+    kron_lap->Nx = Nx;
+    kron_lap->Ny = Ny;
+    kron_lap->Nz = Nz;
+    kron_lap->isGammaPoint = 0;
+    kron_lap->Vx_kpt = (double _Complex *) malloc(Nx*Nx * sizeof(double _Complex));
+    kron_lap->Vy_kpt = (double _Complex *) malloc(Ny*Ny * sizeof(double _Complex));
+    kron_lap->Vz_kpt = (double _Complex *) malloc(Nz*Nz * sizeof(double _Complex));
+    kron_lap->VyH_kpt = (double _Complex *) malloc(Ny*Ny * sizeof(double _Complex));
+    kron_lap->VzH_kpt = (double _Complex *) malloc(Nz*Nz * sizeof(double _Complex));
+    kron_lap->eig = (double *) calloc(sizeof(double),  Nd);
+    kron_lap->inv_eig = (double *) calloc(sizeof(double),  Nd);
+    assert(kron_lap->Vx_kpt != NULL && kron_lap->Vy_kpt != NULL && kron_lap->Vz_kpt != NULL
+        && kron_lap->VyH_kpt != NULL && kron_lap->VzH_kpt != NULL && kron_lap->eig != NULL && kron_lap->inv_eig != NULL);
+
+    // 1D plane waves, eigenvalues of the 2nd derivative stencil (d2) and 1st derivative stencil / 2i (s1)
+    double _Complex *V[3] = {kron_lap->Vx_kpt, kron_lap->Vy_kpt, kron_lap->Vz_kpt};
+    double *d2[3], *s1[3];
+    for (int a = 0; a < 3; a++) {
+        d2[a] = (double *) malloc(N[a] * sizeof(double));
+        s1[a] = (double *) malloc(N[a] * sizeof(double));
+        assert(d2[a] != NULL && s1[a] != NULL);
+        double scal = 1.0 / sqrt(N[a]);
+        for (int m = 0; m < N[a]; m++) {
+            double theta = (2*M_PI*m + kL[a]) / N[a];
+            d2[a][m] = D2[a][0];
+            s1[a][m] = 0.0;
+            for (int p = 1; p <= FDn; p++) {
+                d2[a][m] += 2 * D2[a][p] * cos(p*theta);
+                s1[a][m] += D1[a][p] * sin(p*theta);
+            }
+            for (int j = 0; j < N[a]; j++) {
+                double phase = (2*M_PI*(((long) m*j) % N[a]) + kL[a]*j) / N[a];
+                V[a][j + m*N[a]] = scal * (cos(phase) + I * sin(phase));
+            }
+        }
+    }
+    for (int i = 0; i < Ny*Ny; i++) kron_lap->VyH_kpt[i] = conj(kron_lap->Vy_kpt[i]);
+    for (int i = 0; i < Nz*Nz; i++) kron_lap->VzH_kpt[i] = conj(kron_lap->Vz_kpt[i]);
+
+    // mixed derivative terms 2*T_ab*D1_a*D1_b, as included by the Laplacian of this cell type
+    int typ = pSPARC->cell_typ;
+    double Txy = (typ == 11 || typ == 14 || typ == 16 || typ == 17) ? pSPARC->lapcT[1] : 0.0;
+    double Txz = (typ == 12 || typ == 14 || typ == 15 || typ == 17) ? pSPARC->lapcT[2] : 0.0;
+    double Tyz = (typ == 13 || typ == 15 || typ == 16 || typ == 17) ? pSPARC->lapcT[5] : 0.0;
+
+    int count = 0;
+    for (int k = 0; k < Nz; k++) {
+        for (int j = 0; j < Ny; j++) {
+            for (int i = 0; i < Nx; i++) {
+                double eig = d2[0][i] + d2[1][j] + d2[2][k]
+                           - 8.0 * (Txy * s1[0][i] * s1[1][j] + Txz * s1[0][i] * s1[2][k] + Tyz * s1[1][j] * s1[2][k]);
+                kron_lap->eig[count] = eig;
+                kron_lap->inv_eig[count] = (fabs(eig) > 1e-8) ? 1./eig : 0;
+                count++;
+            }
+        }
+    }
+
+    for (int a = 0; a < 3; a++) {
+        free(d2[a]); free(s1[a]);
+    }
+}
+
+
+/**
  * @brief   Eigen decomposition of 1D Laplacian matrix with Dirichlet BC
  */
 void Lap_1D_D_EigenDecomp(int N, int FDn, double *FDweights_D2, double *V, double *lambda)

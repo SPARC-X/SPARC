@@ -104,7 +104,7 @@ void free_singularity_removal_const(SPARC_OBJ *pSPARC)
         if (pSPARC->ExxDivFlag == 0)
             free(pSPARC->pois_const_stress2);
     } else if (pSPARC->Calc_pres == 1) {
-        if (pSPARC->ExxDivFlag != 0)
+        if (pSPARC->ExxDivFlag != 0 || pSPARC->hyb_range_fock > 0)
             free(pSPARC->pois_const_press);
     }
 }

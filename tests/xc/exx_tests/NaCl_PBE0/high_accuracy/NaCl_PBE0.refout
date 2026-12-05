@@ -1,8 +1,8 @@
 ***************************************************************************
-*                       SPARC (version July 25, 2024)                      *
+*                     SPARC (version December 5, 2026)                     *
 *   Copyright (c) 2020 Material Physics & Mechanics Group, Georgia Tech   *
 *           Distributed under GNU General Public License 3 (GPL)          *
-*                   Start time: Thu Jul 25 14:47:10 2024                  *
+*                   Start time: Sat Dec  5 13:25:56 2026                  *
 ***************************************************************************
                            Input parameters                                
 ***************************************************************************
@@ -20,6 +20,7 @@ SPIN_TYP: 0
 ELEC_TEMP_TYPE: Fermi-Dirac
 SMEARING: 0.001000000336
 EXCHANGE_CORRELATION: PBE0
+HUBBARD_FLAG: 0
 NSTATES: 14
 CHEB_DEGREE: 54
 CHEFSI_BOUND_FLAG: 0
@@ -62,7 +63,7 @@ PRINT_ATOMS: 1
 PRINT_EIGEN: 0
 PRINT_DENSITY: 0
 PRINT_ENERGY_DENSITY: 0
-OUTPUT_FILE: NaCl_PBE0/temp_run/NaCl_PBE0
+OUTPUT_FILE: xc/exx_tests/NaCl_PBE0/temp_run/NaCl_PBE0
 ***************************************************************************
                                 Cell                                       
 ***************************************************************************
@@ -78,104 +79,107 @@ Density: 6.8154832653E-01 (amu/Bohr^3), 7.6373440332E+00 (g/cc)
 NP_SPIN_PARAL: 1
 NP_KPOINT_PARAL: 4
 NP_BAND_PARAL: 1
-NP_DOMAIN_PARAL: 2 3 4
-NP_DOMAIN_PHI_PARAL: 4 4 6
+NP_DOMAIN_PARAL: 2 2 3
+NP_DOMAIN_PHI_PARAL: 3 4 4
 EIG_SERIAL_MAXNS: 1500
 ***************************************************************************
                              Initialization                                
 ***************************************************************************
-Number of processors               :  96
+Number of processors               :  48
 Mesh spacing                       :  0.0989949 (Bohr)
 Number of symmetry adapted k-points:  4
-Output printed to                  :  NaCl_PBE0/temp_run/NaCl_PBE0.out
+Output printed to                  :  xc/exx_tests/NaCl_PBE0/temp_run/NaCl_PBE0.out
 Total number of atom types         :  2
 Total number of atoms              :  2
 Total number of electrons          :  16
 Atom type 1  (valence electrons)   :  Na 9
-Pseudopotential                    :  NaCl_PBE0/Na_ONCV_PBE-1.2.psp8
+Pseudopotential                    :  xc/exx_tests/NaCl_PBE0/Na_ONCV_PBE-1.2.psp8
 Atomic mass                        :  22.989769
 Pseudocharge radii of atom type 1  :  7.72 7.72 7.72 (x, y, z dir)
 Number of atoms of type 1          :  1
 Atom type 2  (valence electrons)   :  Cl 7
-Pseudopotential                    :  NaCl_PBE0/Cl_ONCV_PBE-1.2.psp8
+Pseudopotential                    :  xc/exx_tests/NaCl_PBE0/Cl_ONCV_PBE-1.2.psp8
 Atomic mass                        :  35.453
 Pseudocharge radii of atom type 2  :  7.72 7.72 7.72 (x, y, z dir)
 Number of atoms of type 2          :  1
 Estimated total memory usage       :  1.62 GB
-Estimated memory per processor     :  17.31 MB
+Estimated memory per processor     :  34.61 MB
 ===================================================================
                     Self Consistent Field (SCF#1)                     
 ===================================================================
 Iteration     Free Energy (Ha/atom)   SCF Error        Timing (sec)
-1            -2.8521459297E+01        6.703E-02        3.446
-2            -2.8520759824E+01        4.562E-02        0.883
-3            -2.8512767497E+01        1.316E-02        0.873
-4            -2.8512715063E+01        7.220E-03        0.874
-5            -2.8512706859E+01        9.091E-04        0.903
+1            -2.8522605773E+01        6.726E-02        7.367
+2            -2.8520595035E+01        4.556E-02        1.851
+3            -2.8512756049E+01        1.314E-02        1.833
+4            -2.8512717813E+01        6.920E-03        1.836
+5            -2.8512706821E+01        8.748E-04        1.813
 Total number of SCF: 5     
 
-No.1 Exx outer loop. ACE timing: 0.389 (sec)
-1            -2.8535925296E+01        1.523E-03        1.062
-2            -2.8536025347E+01        9.569E-04        0.931
-3            -2.8536025600E+01        6.954E-04        0.936
-4            -2.8536025577E+01        8.169E-05        0.900
-5            -2.8536025545E+01        5.092E-05        0.903
-6            -2.8536025546E+01        8.155E-06        0.896
-7            -2.8536025572E+01        1.659E-06        0.889
-8            -2.8536025588E+01        5.159E-07        0.885
+No.1 Exx outer loop. ACE timing: 1.094 (sec)
+1            -2.8535923803E+01        1.484E-03        2.248
+2            -2.8536025358E+01        9.891E-04        1.934
+3            -2.8536025663E+01        7.223E-04        1.944
+4            -2.8536025652E+01        1.000E-04        1.922
+5            -2.8536025579E+01        5.637E-05        1.922
+6            -2.8536025590E+01        8.820E-06        1.920
+7            -2.8536025598E+01        1.814E-06        1.908
+8            -2.8536025673E+01        4.417E-07        1.892
 Total number of SCF: 8     
-Exx outer loop error: 5.5741603138e-04 
+Exx outer loop error: 5.5888346171e-04 
 
-No.2 Exx outer loop. ACE timing: 0.375 (sec)
-1            -2.8536044569E+01        1.568E-04        1.048
-2            -2.8536044874E+01        1.413E-04        0.902
-3            -2.8536044828E+01        4.126E-05        0.948
-4            -2.8536044828E+01        3.931E-06        0.892
-5            -2.8536044816E+01        2.420E-06        0.967
-6            -2.8536044856E+01        6.337E-07        0.895
+No.2 Exx outer loop. ACE timing: 1.087 (sec)
+1            -2.8536044559E+01        1.565E-04        2.212
+2            -2.8536044879E+01        1.413E-04        1.920
+3            -2.8536044865E+01        4.406E-05        1.926
+4            -2.8536044837E+01        9.302E-06        1.952
+5            -2.8536044860E+01        3.464E-06        1.922
+6            -2.8536044823E+01        2.248E-06        1.897
+7            -2.8536044844E+01        3.273E-07        1.881
+Total number of SCF: 7     
+Exx outer loop error: 5.6454237600e-05 
+
+No.3 Exx outer loop. ACE timing: 1.086 (sec)
+1            -2.8536044900E+01        2.081E-05        2.207
+2            -2.8536044968E+01        2.079E-05        1.936
+3            -2.8536044995E+01        3.512E-06        1.922
+4            -2.8536044999E+01        2.305E-06        1.962
+5            -2.8536044991E+01        1.106E-06        1.896
+6            -2.8536045009E+01        3.709E-07        1.891
 Total number of SCF: 6     
-Exx outer loop error: 5.6565075948e-05 
+Exx outer loop error: 6.2209166343e-06 
 
-No.3 Exx outer loop. ACE timing: 0.376 (sec)
-1            -2.8536045004E+01        2.081E-05        1.037
-2            -2.8536044977E+01        2.096E-05        0.896
-3            -2.8536044985E+01        3.717E-06        0.895
-4            -2.8536044999E+01        8.268E-07        0.891
-Total number of SCF: 4     
-Exx outer loop error: 6.2638827329e-06 
-
-No.4 Exx outer loop. ACE timing: 0.377 (sec)
-1            -2.8536045006E+01        3.407E-06        1.035
-2            -2.8536044949E+01        3.434E-06        0.902
-3            -2.8536044983E+01        4.294E-07        0.891
+No.4 Exx outer loop. ACE timing: 1.174 (sec)
+1            -2.8536045024E+01        3.399E-06        2.547
+2            -2.8536044939E+01        3.401E-06        8.142
+3            -2.8536044964E+01        3.026E-07        1.878
 Total number of SCF: 3     
-Exx outer loop error: 7.7035167378e-07 
+Exx outer loop error: 7.4806681316e-07 
 
-No.5 Exx outer loop. ACE timing: 0.381 (sec)
-1            -2.8536045053E+01        5.384E-07        1.025
-2            -2.8536044956E+01        5.565E-07        0.893
+No.5 Exx outer loop. ACE timing: 1.087 (sec)
+1            -2.8536045085E+01        5.828E-07        2.180
+2            -2.8536044937E+01        6.000E-07        1.895
 Total number of SCF: 2     
-Exx outer loop error: 1.3425794587e-07 
+Exx outer loop error: 1.2609025890e-07 
 ====================================================================
                     Energy and force calculation                    
 ====================================================================
-Free energy per atom               : -2.8536044688E+01 (Ha/atom)
-Total free energy                  : -5.7072089376E+01 (Ha)
-Band structure energy              : -2.6813264688E+00 (Ha)
-Exchange correlation energy        : -9.9788405994E+00 (Ha)
+Free energy per atom               : -2.8536044684E+01 (Ha/atom)
+Total free energy                  : -5.7072089369E+01 (Ha)
+Band structure energy              : -2.6813267835E+00 (Ha)
+Exchange correlation energy        : -9.9788405276E+00 (Ha)
 Self and correction energy         : -1.0163075610E+02 (Ha)
--Entropy*kb*T                      : -1.3016507013E-10 (Ha)
-Fermi level                        :  9.3060140695E-01 (Ha)
-RMS force                          :  3.8967186931E-01 (Ha/Bohr)
-Maximum force                      :  3.8967186931E-01 (Ha/Bohr)
-Time for force calculation         :  0.033 (sec)
-Pressure                           :  6.3327336603E+02 (GPa)
-Maximum stress                     :  7.8378873011E+02 (GPa)
-Time for stress calculation        :  0.944 (sec)
+-Entropy*kb*T                      : -1.3016320521E-10 (Ha)
+Fermi level                        :  9.3060137868E-01 (Ha)
+RMS force                          :  3.8967202810E-01 (Ha/Bohr)
+Maximum force                      :  3.8967202810E-01 (Ha/Bohr)
+Time for force calculation         :  0.072 (sec)
+Pressure                           :  6.3327360703E+02 (GPa)
+Maximum stress                     :  7.8378895847E+02 (GPa)
+Time for stress calculation        :  2.345 (sec)
 ***************************************************************************
                                Timing info                                 
 ***************************************************************************
-Total walltime                     :  32.821 sec
+Total walltime                     :  82.347 sec
 ___________________________________________________________________________
 
 ***************************************************************************

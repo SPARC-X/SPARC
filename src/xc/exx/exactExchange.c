@@ -53,6 +53,8 @@
 #include "sqParallelization.h"
 #include "sqHighTExactExchange.h"
 #include "kroneckerLaplacian.h"
+#include "exactExchangeKronKernels.h"
+#include "exactExchangeKronOpt.h"
 
 #ifdef ACCELGT
 #include "accel.h"
@@ -588,6 +590,16 @@ void evaluate_exact_exchange_energy(SPARC_OBJ *pSPARC) {
                     }
                 }
 
+                if (exx_half_ok(pSPARC)) {    // energy from rho_hat only (no inverse transform)
+                    double *w = (double *) malloc(sizeof(double) * (count - base + 1)), e = 0;
+                    for (int c = base; c < count; c++)
+                        w[c - base] = occ_outer[rhs_list_i[c] + pSPARC->band_start_indx] * occ_outer[rhs_list_j[c]];
+                    exx_half_sums(pSPARC, 0, rhs, count - base, DMnd, w, NULL, pSPARC->pois_const, NULL, NULL, &e, NULL, comm);
+                    if (size > 1) MPI_Allreduce(MPI_IN_PLACE, &e, 1, MPI_DOUBLE, MPI_SUM, pSPARC->dmcomm);
+                    pSPARC->Eexx += e;
+                    free(w);
+                    continue;
+                }
                 // Solve all Poisson's equation 
                 poissonSolve(pSPARC, rhs, pSPARC->pois_const, count-base, DMnd, sol, comm);
 
@@ -734,7 +746,7 @@ void poissonSolve(SPARC_OBJ *pSPARC, double *rhs, double *pois_const,
 #endif  
 
         // rhs_full needs rearrangement
-        block_dp_to_cart((void *) rhs_loc, ncolp, DMVertices, rdispls, size, 
+        exx_block_dp_to_cart((void *) rhs_loc, ncolp, DMVertices, rdispls, size, 
                         Nx, Ny, Nd, (void *) rhs_loc_order, sizeof(double));
 
         free(rhs_loc);
@@ -771,7 +783,7 @@ void poissonSolve(SPARC_OBJ *pSPARC, double *rhs, double *pois_const,
         assert(sol_loc_order != NULL);
 
         // sol_loc needs rearrangement
-        cart_to_block_dp((void *) sol_loc, ncolp, DMVertices, size, 
+        exx_cart_to_block_dp((void *) sol_loc, ncolp, DMVertices, size, 
                         Nx, Ny, Nd, (void *) sol_loc_order, sizeof(double));
 
 #ifdef DEBUG
@@ -869,22 +881,30 @@ void pois_kron(SPARC_OBJ *pSPARC, double *rhs, double *pois_const, int ncol, dou
     KRON_LAP* kron_lap = pSPARC->kron_lap_exx[0];
     
     if (pSPARC->BC == 1) {
-        double *rhs_ = (double *) malloc(sizeof(double)*Nd);
-        double *d_cor = (double *) malloc(sizeof(double)*Nd);
-        assert(rhs_ != NULL && d_cor != NULL);
-        int DMVertices[6] = {0, pSPARC->Nx-1, 0, pSPARC->Ny-1, 0, pSPARC->Nz-1};
-
+        // multipole correction + Dirichlet KRON solve (folded transforms, fast multipole when exact)
+        pois_kron_dirichlet(pSPARC, kron_lap, rhs, ncol, sol);
+    } else if (kron_lap->isGammaPoint == 0) {
+        // non-orthogonal cell: complex plane-wave basis, the solution of a real rhs is real
+        // two real right-hand sides per solve with folded real transforms (cache-blocked for large grids)
+        if (pois_kron_gamma_fold(kron_lap, rhs, pois_const, ncol, sol)) return;
+        double _Complex *rhs_c = (double _Complex *) malloc(sizeof(double _Complex)*Nd);
+        double _Complex *sol_c = (double _Complex *) malloc(sizeof(double _Complex)*Nd);
+        assert(rhs_c != NULL && sol_c != NULL);
         for (int n = 0; n < ncol; n++) {
-            for (int i = 0; i < Nd; i++) rhs_[i] = -4*M_PI*rhs[i + n*Nd];
-            apply_multipole_expansion(pSPARC, pSPARC->MpExp_exx, 
-                pSPARC->Nx, pSPARC->Ny, pSPARC->Nz, pSPARC->Nx, pSPARC->Ny, pSPARC->Nz, DMVertices, rhs_, d_cor, MPI_COMM_SELF);
-            for (int i = 0; i < Nd; i++) rhs_[i] -= d_cor[i];
-            LAP_KRON(kron_lap->Nx, kron_lap->Ny, kron_lap->Nz, kron_lap->Vx, kron_lap->Vy, kron_lap->Vz,
-                    rhs_, kron_lap->inv_eig, sol + n*Nd);
+            for (int i = 0; i < Nd; i++) rhs_c[i] = rhs[i + n*Nd];
+            LAP_KRON_COMPLEX(kron_lap->Nx, kron_lap->Ny, kron_lap->Nz, kron_lap->Vx_kpt, kron_lap->Vy_kpt, kron_lap->Vz_kpt,
+                    kron_lap->VyH_kpt, kron_lap->VzH_kpt, rhs_c, pois_const, sol_c);
+            for (int i = 0; i < Nd; i++) sol[i + n*Nd] = creal(sol_c[i]);
         }
-        free(rhs_);
-        free(d_cor);
+        free(rhs_c);
+        free(sol_c);
     } else {
+        if (8 * (size_t) Nd > exx_cache_budget()) {   // a field larger than the cache budget: cache-blocked solve
+            for (int n = 0; n < ncol; n++)
+                kron_real_blocked(kron_lap->Nx, kron_lap->Ny, kron_lap->Nz, kron_lap->Vx, kron_lap->Vy, kron_lap->Vz,
+                                  rhs + (size_t) n*Nd, pois_const, sol + (size_t) n*Nd, exx_cache_budget());
+            return;
+        }
         for (int n = 0; n < ncol; n++) {
             LAP_KRON(kron_lap->Nx, kron_lap->Ny, kron_lap->Nz, kron_lap->Vx, kron_lap->Vy, kron_lap->Vz,
                     rhs + n*Nd, pois_const, sol + n*Nd);
