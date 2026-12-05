@@ -30,7 +30,7 @@ Optimizations (EXX_METHOD KRON; same results, no new input variables):
 5. Exchange energy (EXX_ACC 0) and stress (non-orthogonal cells) from forward transforms only.
 6. Lower memory use (eigenvalue and multipole arrays freed after setup) and faster data reorders.
    Observed speedups (Intel Xeon Gold 6226) on AlN, C chain, C (HSE), O2 monolayer, NaCl, Si2, hBN, Si8 and the
-   bulk crystals Li, K, Rb, SiC, AuSi, Mg: Kronecker solves 1.6-4.2x, ACE build 1.1-2.5x, exchange stress 1.3-2.4x;
+   bulk crystals Li, K, Rb, SiC, AuSi, Mg: Kronecker solves 1.2-4.1x, ACE build 1.1-2.5x, exchange stress 1.3-2.4x;
    whole run up to 1.9x without ACE and 1.0-1.3x with ACE.
 
 --------------
