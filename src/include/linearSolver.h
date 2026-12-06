@@ -31,7 +31,7 @@ void AAR(
     void (*precond_fun)(SPARC_OBJ *,int,double,double *,double*,MPI_Comm), 
     double c, 
     int N, double *x, double *b, double omega, double beta, int m, int p, double tol, 
-    int max_iter, MPI_Comm comm
+    int max_iter, MPI_Comm comm, int check_every_iter
 );
 
 

@@ -479,6 +479,10 @@ void Kerker_precond(
     void (*precond_fun) (
         SPARC_OBJ*, int, double, double*, double*, MPI_Comm
     ) = Jacobi_preconditioner;
+    // KERKER_SOLVE_PRECOND: KRON - Kronecker preconditioner of the Poisson solve (Laplacian shifted by -lambda_TF^2)
+    void Kron_preconditioner_phi(SPARC_OBJ *pSPARC, int N, double c, double *r, double *f, MPI_Comm comm);
+    const int use_kron = (pSPARC->KERKER_SOLVE_PRECOND == 1 && !pSPARC->CyclixFlag);
+    if (use_kron) precond_fun = Kron_preconditioner_phi;
      // function pointer that applies b + (Laplacian + c) * x
     void (*res_fun) (
         SPARC_OBJ*, int, double, double*, double*, double*, MPI_Comm, double*
@@ -492,6 +496,9 @@ void Kerker_precond(
     //** solve -(L - lambda_TF^2) * Pf = Lf for Pf **//
     double omega = 0.6, beta = 0.6; 
     int    m = 7, p = 6;
+    // exact Kronecker preconditioner: undamped update, residual checked every iteration
+    const int exact = (use_kron && pSPARC->KERKER_KRON_EXACT);
+    if (exact) omega = 1.0;
     //double omega = 0.1, beta = 0.1; 
     //int    m = 7, p = 1;
     
@@ -499,7 +506,7 @@ void Kerker_precond(
     Vector2Norm(Lf, DMnd, &Lf_2norm, comm); // Lf_2norm = ||Lf||
 
     AAR(pSPARC, res_fun, precond_fun, -lambda_TF*lambda_TF, DMnd, Pf, Lf, 
-        omega, beta, m, p, tol, 1000, comm);
+        omega, beta, m, p, tol, 1000, comm, exact);
     
     int i;
     if (fabs(lambda_TF) < 1e-14) {

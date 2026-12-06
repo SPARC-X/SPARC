@@ -57,7 +57,7 @@
 #define min(x,y) ((x)<(y)?(x):(y))
 #define max(x,y) ((x)>(y)?(x):(y))
 
-#define N_MEMBR 238
+#define N_MEMBR 240
 
 
 /**
@@ -458,6 +458,13 @@ void Initialize(SPARC_OBJ *pSPARC, int argc, char *argv[]) {
         #endif
         }
     }
+    // Kronecker preconditioner is the exact inverse of the Laplacian (Poisson) or of the shifted Laplacian (Kerker) when
+    // the phi domain is on one process and the cell is orthogonal (any boundary conditions) or non-orthogonal and periodic
+    // in all directions (plane-wave basis): AAR then uses omega = 1 and checks the residual every iteration
+    const int kron_exact = (pSPARC->npNdx_phi == 1 && pSPARC->npNdy_phi == 1 && pSPARC->npNdz_phi == 1
+                            && (pSPARC->cell_typ == 0 || (pSPARC->BCx == 0 && pSPARC->BCy == 0 && pSPARC->BCz == 0)));
+    pSPARC->POISSON_KRON_EXACT = (pSPARC->POISSON_PRECOND == 1 && kron_exact);
+    pSPARC->KERKER_KRON_EXACT = (pSPARC->KERKER_SOLVE_PRECOND == 1 && kron_exact);
     
 #ifdef DEBUG
     t2 = MPI_Wtime();
@@ -750,6 +757,8 @@ void set_defaults(SPARC_INPUT_OBJ *pSPARC_Input, SPARC_OBJ *pSPARC) {
 
     /* default poisson solver */
     pSPARC_Input->Poisson_solver = 0;          // default AAR solver
+    pSPARC_Input->Poisson_precond = 0;         // default Jacobi preconditioner
+    pSPARC_Input->Kerker_solve_precond = 0;    // default Jacobi preconditioner for the Kerker mixing solve
     /* Iterations: tolerances and max_iters */
     pSPARC_Input->FixRandSeed = 0;            // default flag for fixing random numbers for MPI paralllelization
     pSPARC_Input->accuracy_level = -1;        // default accuracy level (2 - 'medium', 1e-3 in energy and forces)    
@@ -1640,6 +1649,18 @@ void SPARC_copy_input(SPARC_OBJ *pSPARC, SPARC_INPUT_OBJ *pSPARC_Input) {
     pSPARC->TOL_PSEUDOCHARGE = pSPARC_Input->TOL_PSEUDOCHARGE;
     pSPARC->TOL_PRECOND = pSPARC_Input->TOL_PRECOND;
     pSPARC->POISSON_SOLVER = pSPARC_Input->Poisson_solver;
+    pSPARC->POISSON_PRECOND = pSPARC_Input->Poisson_precond;
+    if (pSPARC->POISSON_PRECOND == 1 && pSPARC->CyclixFlag) {
+        int rank_pp; MPI_Comm_rank(MPI_COMM_WORLD, &rank_pp);
+        if (!rank_pp) printf(RED "ERROR: POISSON_PRECOND: KRON is not available for cyclix systems.\n" RESET);
+        exit(EXIT_FAILURE);
+    }
+    pSPARC->KERKER_SOLVE_PRECOND = pSPARC_Input->Kerker_solve_precond;
+    if (pSPARC->KERKER_SOLVE_PRECOND == 1 && pSPARC->CyclixFlag) {
+        int rank_kp; MPI_Comm_rank(MPI_COMM_WORLD, &rank_kp);
+        if (!rank_kp) printf(RED "ERROR: KERKER_SOLVE_PRECOND: KRON is not available for cyclix systems.\n" RESET);
+        exit(EXIT_FAILURE);
+    }
     pSPARC->precond_kerker_kTF = pSPARC_Input->precond_kerker_kTF;
     pSPARC->precond_kerker_thresh = pSPARC_Input->precond_kerker_thresh;
     pSPARC->precond_kerker_kTF_mag = pSPARC_Input->precond_kerker_kTF_mag;
@@ -4281,6 +4302,11 @@ void write_output_init(SPARC_OBJ *pSPARC) {
     }else{
         fprintf(output_fp,"POISSON_SOLVER: CG\n");
     }
+    if (pSPARC->POISSON_PRECOND == 1) {
+        fprintf(output_fp,"POISSON_PRECOND: KRON\n");
+    } else {
+        fprintf(output_fp,"POISSON_PRECOND: JACOBI\n");
+    }
     fprintf(output_fp,"TOL_POISSON: %.2E\n",pSPARC->TOL_POISSON);
     fprintf(output_fp,"TOL_LANCZOS: %.2E\n",pSPARC->TOL_LANCZOS);
     fprintf(output_fp,"TOL_PSEUDOCHARGE: %.2E\n",pSPARC->TOL_PSEUDOCHARGE);
@@ -4337,6 +4363,10 @@ void write_output_init(SPARC_OBJ *pSPARC) {
 
     if (pSPARC->MixingPrecond != 0) {
         fprintf(output_fp,"TOL_PRECOND: %.2E\n",pSPARC->TOL_PRECOND);
+    }
+
+    if (pSPARC->MixingPrecond == 1 || (pSPARC->spin_typ && pSPARC->MixingPrecondMag == 1)) {
+        fprintf(output_fp,"KERKER_SOLVE_PRECOND: %s\n", pSPARC->KERKER_SOLVE_PRECOND == 1 ? "KRON" : "JACOBI");
     }
 
     if (pSPARC->MixingPrecond == 1) { // kerker
@@ -4735,7 +4765,7 @@ void SPARC_Input_MPI_create(MPI_Datatype *pSPARC_INPUT_MPI) {
                                          MPI_INT, MPI_INT, MPI_INT, MPI_INT, MPI_INT,
                                          MPI_INT, MPI_INT, MPI_INT, MPI_INT,
                                          MPI_INT, MPI_INT, MPI_INT, MPI_INT, MPI_INT,
-                                         MPI_INT, MPI_INT, MPI_INT, /* int */
+                                         MPI_INT, MPI_INT, MPI_INT, MPI_INT, MPI_INT, /* int */
 
                                          MPI_DOUBLE, MPI_DOUBLE, MPI_DOUBLE, MPI_DOUBLE, MPI_DOUBLE,
                                          MPI_DOUBLE, MPI_DOUBLE, MPI_DOUBLE, MPI_DOUBLE, /* double array */
@@ -4786,7 +4816,7 @@ void SPARC_Input_MPI_create(MPI_Datatype *pSPARC_INPUT_MPI) {
                           1, 1, 1, 1, 1,
                           1, 1, 1, 1,
                           1, 1, 1, 1, 1,
-                          1, 1, 1, /* int */ 
+                          1, 1, 1, 1, 1, /* int */ 
                           9, 3, L_QMASS, L_kpoint, L_kpoint,
                           L_kpoint, 6, 6, L_YUKAWA_A, /* double array */
                           1, 1, 1, 1, 1, 
@@ -4897,6 +4927,8 @@ void SPARC_Input_MPI_create(MPI_Datatype *pSPARC_INPUT_MPI) {
     MPI_Get_address(&sparc_input_tmp.Calc_stress, addr + i++);
     MPI_Get_address(&sparc_input_tmp.Calc_pres, addr + i++);
     MPI_Get_address(&sparc_input_tmp.Poisson_solver, addr + i++);
+    MPI_Get_address(&sparc_input_tmp.Poisson_precond, addr + i++);
+    MPI_Get_address(&sparc_input_tmp.Kerker_solve_precond, addr + i++);
     MPI_Get_address(&sparc_input_tmp.StandardEigenFlag, addr + i++);
     MPI_Get_address(&sparc_input_tmp.d3Flag, addr + i++);
     MPI_Get_address(&sparc_input_tmp.NPT_NHnnos, addr + i++);

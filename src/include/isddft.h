@@ -515,6 +515,10 @@ typedef struct _SPARC_OBJ{
     
     /* Poisson solver */
     int POISSON_SOLVER;  // AAR or CG
+    int POISSON_PRECOND; // preconditioner of the Poisson solver: 0 - Jacobi, 1 - Kronecker (fast diagonalization per process)
+    int POISSON_KRON_EXACT; // 1 if the Kronecker preconditioner is the exact inverse (phi domain on one process; orthogonal cell, or non-orthogonal and periodic in all directions)
+    int KERKER_SOLVE_PRECOND; // preconditioner of the Kerker mixing solve: 0 - Jacobi, 1 - Kronecker
+    int KERKER_KRON_EXACT;  // 1 if the Kronecker preconditioner of the Kerker solve is the exact inverse (same conditions as POISSON_KRON_EXACT)
     /* Iterations: tolerances and max_iters */
     int MAXIT_SCF;      // max number of SCF iterations
     int MINIT_SCF;      // min number of SCF iterations
@@ -1514,6 +1518,8 @@ typedef struct _SPARC_INPUT_OBJ{
 
     /* Linear solver*/
     int Poisson_solver;
+    int Poisson_precond;
+    int Kerker_solve_precond;
 
     /* Eigenvalue Problem */
     int StandardEigenFlag;

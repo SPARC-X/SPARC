@@ -113,6 +113,14 @@ void PartrialDipole_wire(SPARC_OBJ *pSPARC, double *f, double *d_cor);
 
 void Jacobi_preconditioner(SPARC_OBJ *pSPARC, int N, double c, double *r, double *f, MPI_Comm comm);
 
+/**
+ * @brief   Kronecker-product (fast diagonalization) preconditioner of the electrostatic potential solve, local to each
+ *          process's phi subdomain (POISSON_PRECOND: KRON), also used for the Kerker mixing solve
+ *          (KERKER_SOLVE_PRECOND: KRON); free_Kron_preconditioner_phi releases its storage.
+ */
+void Kron_preconditioner_phi(SPARC_OBJ *pSPARC, int N, double c, double *r, double *f, MPI_Comm comm);
+void free_Kron_preconditioner_phi(void);
+
 
 void init_multipole_expansion(SPARC_OBJ *pSPARC, MPEXP_OBJ *MpExp, 
         int Nx, int Ny, int Nz, int DMnx, int DMny, int DMnz, int *DMVertices, MPI_Comm comm);

@@ -315,6 +315,30 @@ void read_input(SPARC_INPUT_OBJ *pSPARC_Input, SPARC_OBJ *pSPARC) {
                 exit(EXIT_FAILURE);
             }
             fscanf(input_fp, "%*[^\n]\n");
+        } else if (strcmpi(str,"POISSON_PRECOND:") == 0){
+            // read the preconditioner of the Poisson solver
+            fscanf(input_fp,"%s",temp);
+            if (strcmpi(temp,"jacobi") == 0) {
+                pSPARC_Input->Poisson_precond = 0;
+            } else if (strcmpi(temp,"kron") == 0) {
+                pSPARC_Input->Poisson_precond = 1;
+            } else {
+                printf("Cannot recognize Poisson preconditioner: %s\n", temp);
+                exit(EXIT_FAILURE);
+            }
+            fscanf(input_fp, "%*[^\n]\n");
+        } else if (strcmpi(str,"KERKER_SOLVE_PRECOND:") == 0){
+            // read the preconditioner of the Kerker mixing solve
+            fscanf(input_fp,"%s",temp);
+            if (strcmpi(temp,"jacobi") == 0) {
+                pSPARC_Input->Kerker_solve_precond = 0;
+            } else if (strcmpi(temp,"kron") == 0) {
+                pSPARC_Input->Kerker_solve_precond = 1;
+            } else {
+                printf("Cannot recognize Kerker solve preconditioner: %s\n", temp);
+                exit(EXIT_FAILURE);
+            }
+            fscanf(input_fp, "%*[^\n]\n");
         } else if (strcmpi(str,"FD_ORDER:") == 0) {
             fscanf(input_fp,"%d",&pSPARC_Input->order);
             fscanf(input_fp, "%*[^\n]\n");

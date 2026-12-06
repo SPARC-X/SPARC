@@ -27,24 +27,8 @@ void d3_set_criteria(int *nImage, double rLimit, int *periodicType, double *inpu
 double solve_cos(double latF1, double latF2, double latF3, double latS1, double latS2, double latS3, double latT1, double latT2, double latT3);
 
 /**
- * @brief calculate CNs of all atoms in the system
- */
-void d3_CN(SPARC_OBJ *pSPARC, double K1);
-
-/**
- * @brief calculate C6 by interpolation
- * @param atomMaxci array saving the number of examples of all atom types
- * @param atomicNumbers array saving the atomic numbers of atoms in the current system
- * @param CN array saving CNs of atoms in the current system
- * @param atomI the index of 1st atoms in the atom pair
- * @param atomJ the index of 2nd atoms in the atom pair
- * @param c6ab array saving C6 coefficients of all example atom pairs
- * @param k3 coefficient, -4.0
- */
-double d3_getC6(int *atomMaxci, int *atomicNumbers, double *CN, int atomI, int atomJ, double *****c6ab, double k3);
-
-/**
  * @brief The main function of DFT-D3. D3 energy, force are computed here. Called by Calculate_electronicGroundState in electronicGroundState.c
+ *        Atoms are distributed over all processes; the results are summed with MPI_Allreduce.
  */
 void d3_energy_gradient(SPARC_OBJ *pSPARC);
 
@@ -61,13 +45,10 @@ void d3_energy_gradient(SPARC_OBJ *pSPARC);
 void d3_comp_dC6_dCNij(double *C6dC6pairIJ, int *atomMaxci, int *atomicNumbers, double *CN, int atomI, int atomJ, double *****c6ab, double k3);
 
 /**
- * @brief used in d3_energy_gradient
+ * @brief derivative of the angular factor of the three-body term with respect to the distance ab, used in d3_energy_gradient
+ * @param abDist  distance ab
+ * @param tDenomin25  (abDist2*bcDist2*acDist2)^2.5
  */
-double d3_dAng(double abDist2, double bcDist2, double acDist2, double tDenomin);
-
-/**
- * @brief used in d3_energy_gradient
- */
-int d3_count_image(int imageX, int imageY, int imageZ, int *nImage);
+double d3_dAng(double abDist2, double bcDist2, double acDist2, double abDist, double tDenomin25);
 
 #endif

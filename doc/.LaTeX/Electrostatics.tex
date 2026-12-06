@@ -81,6 +81,41 @@ The maximum number of iterations for solving the Poisson equation using an itera
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{frame}[allowframebreaks]{\texttt{POISSON\_PRECOND}} \label{POISSON_PRECOND}
+\vspace*{-12pt}
+\begin{columns}
+\column{0.4\linewidth}
+\begin{block}{Type}
+String
+\end{block}
+
+\begin{block}{Default}
+JACOBI
+\end{block}
+
+\column{0.4\linewidth}
+\begin{block}{Unit}
+No unit
+\end{block}
+
+\begin{block}{Example}
+\texttt{POISSON\_PRECOND}: KRON
+\end{block}
+\end{columns}
+
+\begin{block}{Description}
+Preconditioner of the iterative solver for the electrostatic potential (Poisson equation). Options are JACOBI (inverse of the diagonal of the Laplacian) and KRON (exact inverse of the finite-difference Laplacian on each process's part of the domain, applied with Kronecker products of the one-dimensional eigenvectors; no extra communication).
+\end{block}
+
+\begin{block}{Remark}
+With KRON, the Poisson equation is solved in one iteration when the electrostatic domain is on one process and the cell is orthogonal (any boundary conditions) or non-orthogonal and periodic in all directions. With more processes the preconditioner is approximate and needs several times fewer iterations than JACOBI. KRON is not available for cyclix systems. The Kerker mixing solve has its own option, \hyperlink{KERKER_SOLVE_PRECOND}{\texttt{KERKER\_SOLVE\_PRECOND}}.
+\end{block}
+
+\end{frame}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \begin{frame}[allowframebreaks]{\texttt{TOL\_PSEUDOCHARGE}} \label{TOL_PSEUDOCHARGE}
 \vspace*{-12pt}
 \begin{columns}
