@@ -7,6 +7,34 @@
 --------------
 December 5, 2026
 Name: Shubhang Krishnakant Trivedi
+Changes: src/electrostatics.c, src/include/electrostatics.h, src/initialization.c, src/readfiles.c, src/include/isddft.h,
+         src/finalization.c, src/linearSolver.c, src/include/linearSolver.h, src/mixing.c,
+         src/xc/vdW/d3/d3correction.c, src/xc/vdW/d3/d3findR0ab.c, src/xc/vdW/d3/include/d3correction.h,
+         doc/.LaTeX/Electrostatics.tex, doc/.LaTeX/SCF.tex, doc/.LaTeX/Introduction.tex, doc/Manual.pdf
+New implementations and optimizations:
+1. New input variable POISSON_PRECOND (JACOBI, default; KRON): Kronecker-product preconditioner for the electrostatic
+   potential solve, the exact inverse of the finite-difference Laplacian on each process's part of the domain
+   (fast diagonalization with the 1D eigenvectors, no extra communication).
+2. Electrostatic domain on one process: exact for orthogonal cells (any boundary conditions) and for non-orthogonal cells
+   periodic in all directions (plane-wave basis); the solver then uses an undamped update and checks the residual every
+   iteration, so each Poisson solve takes one iteration.
+3. New input variable KERKER_SOLVE_PRECOND (JACOBI, default; KRON): the same preconditioner for the Kerker mixing solve
+   (MIXING_PRECOND kerker, also for magnetization), independent of POISSON_PRECOND: same 1D eigenvectors, only the
+   diagonal changes with the shift; one iteration in the exact cases above.
+4. The 1D eigenvectors are computed once (again only when the grid or cell changes) and work arrays are reused.
+   Observed (Intel Xeon Gold 6226; BaTiO3, P (triclinic), H2O sheet, H2O wire, SiH4; mesh 0.1-0.4 Bohr; 1-48 processes;
+   TOL_POISSON 1e-8): iterations per Poisson solve 79.4-1222.8 -> 1 on one process and 2.3-10.8x fewer on 8-48 processes;
+   Poisson time 15.8-436x lower on one process and 0.56-8.3x on 8-48 processes; whole run 1.09-4.85x faster on one
+   process and 0.89-3.49x on 8-48 processes; energies and forces equal to JACOBI within the Poisson tolerance.
+   Kerker solve: iterations 58.0-111.5 -> 1 on one process and 2.4-5.3x fewer on 8-24 processes; whole run a further
+   1.05-1.37x faster on one process and 0.95-1.17x on 8-24 processes; SCF iteration counts equal or within 1.
+5. DFT-D3 parallelized over atoms (all processes), with neighbour lists and a static R0ab table; same results.
+   Only the D3 routine run (no SCF), fictitious cell of 2000 Si atoms at random positions: 770 s -> 8.2 s on one
+   process and 0.52 s on 24 processes.
+
+--------------
+December 5, 2026
+Name: Shubhang Krishnakant Trivedi
 Changes: src/initialization.c, src/kroneckerLaplacian.c, src/include/kroneckerLaplacian.h, src/makefile,
          src/xc/exx/exactExchange.c, src/xc/exx/exactExchangeKpt.c, src/xc/exx/exactExchangeStress.c,
          src/xc/exx/exactExchangeInitialization.c, src/xc/exx/exactExchangeFinalization.c,

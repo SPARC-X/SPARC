@@ -866,6 +866,41 @@ This threshold will be scaled by the \hyperlink{MIXING_PARAMETER_MAG}{\texttt{MI
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{frame}[allowframebreaks]{\texttt{KERKER\_SOLVE\_PRECOND}} \label{KERKER_SOLVE_PRECOND}
+\vspace*{-12pt}
+\begin{columns}
+\column{0.4\linewidth}
+\begin{block}{Type}
+String
+\end{block}
+
+\begin{block}{Default}
+JACOBI
+\end{block}
+
+\column{0.5\linewidth}
+\begin{block}{Unit}
+No unit
+\end{block}
+
+\begin{block}{Example}
+\texttt{KERKER\_SOLVE\_PRECOND}: KRON
+\end{block}
+\end{columns}
+
+\begin{block}{Description}
+Preconditioner of the iterative solver in the \texttt{kerker} mixing preconditioner (\hyperlink{MIXING_PRECOND}{\texttt{MIXING\_PRECOND}} and \hyperlink{MIXING_PRECOND_MAG}{\texttt{MIXING\_PRECOND\_MAG}}), which solves a Poisson-type equation with the Laplacian shifted by $-k_{TF}^2$. Options are JACOBI (inverse of the diagonal) and KRON (exact inverse of the shifted finite-difference Laplacian on each process's part of the domain, as in \hyperlink{POISSON_PRECOND}{\texttt{POISSON\_PRECOND}}: KRON; no extra communication).
+\end{block}
+
+\begin{block}{Remark}
+With KRON, the Kerker equation is solved in one iteration when the electrostatic domain is on one process and the cell is orthogonal (any boundary conditions) or non-orthogonal and periodic in all directions. With more processes the preconditioner is approximate and needs several times fewer iterations than JACOBI. Independent of \hyperlink{POISSON_PRECOND}{\texttt{POISSON\_PRECOND}}. KRON is not available for cyclix systems.
+\end{block}
+
+\end{frame}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
 
 
 

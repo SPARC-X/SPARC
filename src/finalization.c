@@ -273,6 +273,7 @@ void Free_basic(SPARC_OBJ *pSPARC) {
             free(pSPARC->Dxcdgrho);
         }    
         free(pSPARC->elecstPotential);
+        free_Kron_preconditioner_phi();
         free(pSPARC->Veff_loc_dmcomm_phi);
         
         // free MD and relax stuff

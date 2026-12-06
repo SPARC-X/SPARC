@@ -25,6 +25,14 @@
 #include "cyclix_tools.h"
 #include "cyclix_lapVec.h"
 #include "electronDensity.h"
+#include "kroneckerLaplacian.h"
+#include "exactExchangeKronOpt.h"
+
+#ifdef USE_MKL
+    #include <mkl.h>
+#else
+    #include <cblas.h>
+#endif
 
 #include <mpi.h>
 // #include <cblas.h> 
@@ -1616,6 +1624,7 @@ void Calculate_elecstPotential(SPARC_OBJ *pSPARC) {
     // function pointer that applies b + Laplacian * x
     void (*residule_fptr) (SPARC_OBJ*, int, double, double*, double*, double*, MPI_Comm, double*) = poisson_residual; // poisson_residual is defined in lapVecRoutines.c
     void (*Jacobi_fptr) (SPARC_OBJ*, int, double, double*, double*, MPI_Comm) = Jacobi_preconditioner;
+    if (pSPARC->POISSON_PRECOND == 1 && !pSPARC->CyclixFlag) Jacobi_fptr = Kron_preconditioner_phi;
     
 #ifdef DEBUG
     double t1, t2;
@@ -1649,14 +1658,15 @@ void Calculate_elecstPotential(SPARC_OBJ *pSPARC) {
 
     // call linear solver to solve the poisson equation
     // solve -Laplacian phi = 4 * M_PI * (rho + b) 
-    // TODO: use real preconditioner instead of Jacobi preconditioner!
+    // preconditioner: Jacobi (default) or Kronecker (POISSON_PRECOND: KRON)
     if(pSPARC->POISSON_SOLVER == 0) {
         double omega, beta;
         int m, p;
         omega = 0.6, beta = 0.6; //omega = 0.6, beta = 0.6;
         m = 7, p = 6; //m = 9, p = 8; //m = 9, p = 9;
+        if (pSPARC->POISSON_KRON_EXACT) omega = 1.0;   // exact preconditioner: undamped update, residual checked every iteration
         AAR(pSPARC, residule_fptr, Jacobi_fptr, 0.0, DMnd, pSPARC->elecstPotential, rhs, 
-        omega, beta, m, p, pSPARC->TOL_POISSON, pSPARC->MAXIT_POISSON, pSPARC->dmcomm_phi);
+        omega, beta, m, p, pSPARC->TOL_POISSON, pSPARC->MAXIT_POISSON, pSPARC->dmcomm_phi, pSPARC->POISSON_KRON_EXACT);
     } else {
         if (rank == 0) printf("Please provide a valid poisson solver!\n");
         exit(EXIT_FAILURE);
@@ -1695,6 +1705,156 @@ void Jacobi_preconditioner(SPARC_OBJ *pSPARC, int N, double c, double *r, double
         m_inv = - 1.0 / m_inv;
         for (i = 0; i < N; i++)
             f[i] = m_inv * r[i];
+    }
+}
+
+
+
+/**
+ * @brief   Kronecker-product preconditioner of the electrostatic potential solve (POISSON_PRECOND: KRON) and of the
+ *          Kerker mixing solve (KERKER_SOLVE_PRECOND: KRON).
+ *
+ *          On each process's phi subdomain, f = A_loc^{-1} r with A_loc = -(L + c) the finite-difference Laplacian of
+ *          the subdomain: zero (Dirichlet) values outside the subdomain, and periodic in a direction where the process
+ *          owns the full periodic extent. A_loc^{-1} is applied by fast diagonalization (Kronecker products of the 1D
+ *          eigenvectors), with no communication.
+ *          - Non-orthogonal cell, every direction periodic and on this process: complex plane-wave basis, which also
+ *            diagonalizes the mixed-derivative terms, so A_loc^{-1} is the exact inverse; applied with the folded real
+ *            transforms of the Gamma plane-wave basis (pois_kron_gamma_fold).
+ *          - Otherwise: real 1D eigenvectors; for non-orthogonal cells the mixed-derivative terms are dropped (the 1D
+ *            stencil coefficients already include the metric factors).
+ *          The basis is rebuilt only when the subdomain, the boundary types or the stencil change; a new shift c only
+ *          recomputes the diagonal -1/(eigenvalue + c).
+ */
+static struct {
+    int nx, ny, nz, bc[3], pw;
+    double key[6], c;
+    KRON_LAP *kl;
+    double *pinv;           // -1 / (eigenvalue + c), 0 for a zero eigenvalue
+} KronPrecond = {0, 0, 0, {0, 0, 0}, 0, {0.0, 0.0, 0.0, 0.0, 0.0, 0.0}, 0.0, NULL, NULL};
+
+void free_Kron_preconditioner_phi(void)
+{
+    if (KronPrecond.kl != NULL) {
+        free_kron_Lap(KronPrecond.kl);
+        free(KronPrecond.kl);
+        KronPrecond.kl = NULL;
+    }
+    free(KronPrecond.pinv);
+    KronPrecond.pinv = NULL;
+}
+
+/**
+ * @brief   Kronecker step of the real-basis preconditioner, out = (Vz x Vy x Vx) diag (Vz x Vy x Vx)^T vec, with work
+ *          arrays kept between calls (no allocation per call). Same operations as Lap_Kron_batch (MKL, batched
+ *          per-plane products) or Lap_Kron.
+ */
+static void kron_precond_apply(int Nx, int Ny, int Nz, const double *Vx, const double *Vy, const double *Vz,
+                               const double *vec, const double *diag, double *out)
+{
+    static double *work = NULL, *tmp = NULL;
+    static size_t nwork = 0, ntmp = 0;
+    const int NxNy = Nx * Ny;
+    const size_t Nd = (size_t) NxNy * Nz;
+    if (Nd > nwork) { free(work); work = (double *) malloc(sizeof(double) * Nd); assert(work != NULL); nwork = Nd; }
+#ifdef USE_MKL
+    (void) tmp; (void) ntmp;
+    static const double **pa = NULL, **pb = NULL;
+    static double **pc = NULL;
+    static int npt = 0;
+    if (Nz > npt) {
+        free(pa); free(pb); free(pc);
+        pa = (const double **) malloc(sizeof(double *) * Nz);
+        pb = (const double **) malloc(sizeof(double *) * Nz);
+        pc = (double **) malloc(sizeof(double *) * Nz);
+        assert(pa != NULL && pb != NULL && pc != NULL);
+        npt = Nz;
+    }
+    const double one = 1.0, zero = 0.0;
+    const MKL_INT mx = Nx, my = Ny, nb = Nz;
+    const CBLAS_TRANSPOSE N_ = CblasNoTrans, T_ = CblasTrans;
+    // per-plane products C_k = op(A_k) op(B_k), A_k = a + k*sa, B_k = b + k*sb, C_k = c + k*NxNy
+    #define KP_BATCH(TA, TB, M, NN, K, A, LDA, SA, B, LDB, SB, C)                                       \
+        do { for (int k_ = 0; k_ < Nz; k_++) { pa[k_] = (A) + (size_t) k_ * (SA);                       \
+                 pb[k_] = (B) + (size_t) k_ * (SB); pc[k_] = (C) + (size_t) k_ * NxNy; }                \
+             const MKL_INT m_ = (M), n_ = (NN), kk_ = (K), la_ = (LDA), lb_ = (LDB), lc_ = mx;          \
+             cblas_dgemm_batch(CblasColMajor, &(TA), &(TB), &m_, &n_, &kk_, &one, pa, &la_, pb, &lb_,    \
+                               &zero, pc, &lc_, 1, &nb); } while (0)
+    KP_BATCH(N_, N_, mx, my, my, vec, mx, NxNy, Vy, my, 0, work);             // y stage
+    KP_BATCH(T_, N_, mx, my, mx, Vx, mx, 0, work, mx, NxNy, out);             // x stage
+    cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, NxNy, Nz, Nz, 1.0, out, NxNy, Vz, Nz, 0.0, work, NxNy);
+    for (size_t i = 0; i < Nd; i++) work[i] *= diag[i];
+    KP_BATCH(N_, T_, mx, my, my, work, mx, NxNy, Vy, my, 0, out);             // inverse y stage
+    KP_BATCH(N_, N_, mx, my, mx, Vx, mx, 0, out, mx, NxNy, work);             // inverse x stage
+    #undef KP_BATCH
+    cblas_dgemm(CblasColMajor, CblasNoTrans, CblasTrans, NxNy, Nz, Nz, 1.0, work, NxNy, Vz, Nz, 0.0, out, NxNy);
+#else
+    if ((size_t) NxNy > ntmp) { free(tmp); tmp = (double *) malloc(sizeof(double) * NxNy); assert(tmp != NULL); ntmp = NxNy; }
+    for (int k = 0; k < Nz; k++) {
+        cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, Nx, Ny, Ny, 1.0, vec + (size_t) k * NxNy, Nx, Vy, Ny, 0.0, tmp, Nx);
+        cblas_dgemm(CblasColMajor, CblasTrans, CblasNoTrans, Nx, Ny, Nx, 1.0, Vx, Nx, tmp, Nx, 0.0, out + (size_t) k * NxNy, Nx);
+    }
+    cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, NxNy, Nz, Nz, 1.0, out, NxNy, Vz, Nz, 0.0, work, NxNy);
+    for (size_t i = 0; i < Nd; i++) work[i] *= diag[i];
+    for (int k = 0; k < Nz; k++) {
+        cblas_dgemm(CblasColMajor, CblasNoTrans, CblasTrans, Nx, Ny, Ny, 1.0, work + (size_t) k * NxNy, Nx, Vy, Ny, 0.0, tmp, Nx);
+        cblas_dgemm(CblasColMajor, CblasNoTrans, CblasNoTrans, Nx, Ny, Nx, 1.0, Vx, Nx, tmp, Nx, 0.0, work + (size_t) k * NxNy, Nx);
+    }
+    cblas_dgemm(CblasColMajor, CblasNoTrans, CblasTrans, NxNy, Nz, Nz, 1.0, work, NxNy, Vz, Nz, 0.0, out, NxNy);
+#endif
+}
+
+void Kron_preconditioner_phi(SPARC_OBJ *pSPARC, int N, double c, double *r, double *f, MPI_Comm comm)
+{
+    (void) comm;
+    const int nx = pSPARC->Nx_d, ny = pSPARC->Ny_d, nz = pSPARC->Nz_d, Nd = nx * ny * nz;
+    // 0: periodic (the process owns the full periodic extent), 1: zero values outside the subdomain
+    const int bc[3] = {(pSPARC->npNdx_phi == 1 && pSPARC->BCx == 0) ? 0 : 1,
+                       (pSPARC->npNdy_phi == 1 && pSPARC->BCy == 0) ? 0 : 1,
+                       (pSPARC->npNdz_phi == 1 && pSPARC->BCz == 0) ? 0 : 1};
+    const int pw = (pSPARC->cell_typ != 0 && bc[0] == 0 && bc[1] == 0 && bc[2] == 0);
+    // stencil key (changes with the cell): diagonal coefficients and the mixed-derivative metric factors
+    const double key[6] = {pSPARC->D2_stencil_coeffs_x[0], pSPARC->D2_stencil_coeffs_y[0], pSPARC->D2_stencil_coeffs_z[0],
+                           pSPARC->lapcT[1], pSPARC->lapcT[2], pSPARC->lapcT[5]};
+    int rebuild = (KronPrecond.kl == NULL || KronPrecond.nx != nx || KronPrecond.ny != ny || KronPrecond.nz != nz
+                   || KronPrecond.pw != pw);
+    for (int a = 0; a < 3; a++) rebuild |= (KronPrecond.bc[a] != bc[a]);
+    for (int a = 0; a < 6; a++) rebuild |= (KronPrecond.key[a] != key[a]);
+    if (rebuild) {
+        free_Kron_preconditioner_phi();
+        KronPrecond.kl = (KRON_LAP *) malloc(sizeof(KRON_LAP));
+        KronPrecond.pinv = (double *) malloc(sizeof(double) * Nd);
+        assert(KronPrecond.kl != NULL && KronPrecond.pinv != NULL);
+        if (pw)
+            init_kron_Lap_nonorth(pSPARC, nx, ny, nz, 0.0, 0.0, 0.0, KronPrecond.kl);
+        else
+            init_kron_Lap(pSPARC, nx, ny, nz, bc[0], bc[1], bc[2], 0.0, 0.0, 0.0, 1, KronPrecond.kl);
+        KronPrecond.nx = nx; KronPrecond.ny = ny; KronPrecond.nz = nz; KronPrecond.pw = pw;
+        for (int a = 0; a < 3; a++) KronPrecond.bc[a] = bc[a];
+        for (int a = 0; a < 6; a++) KronPrecond.key[a] = key[a];
+    }
+    if (rebuild || KronPrecond.c != c) {
+        double emax = 0.0;
+        for (int i = 0; i < Nd; i++) emax = fmax(emax, fabs(KronPrecond.kl->eig[i] + c));
+        for (int i = 0; i < Nd; i++) {
+            const double e = KronPrecond.kl->eig[i] + c;
+            KronPrecond.pinv[i] = (fabs(e) > 1e-12 * emax) ? -1.0 / e : 0.0;
+        }
+        KronPrecond.c = c;
+    }
+    assert(N == Nd);
+    if (!pw) {
+        kron_precond_apply(nx, ny, nz, KronPrecond.kl->Vx, KronPrecond.kl->Vy, KronPrecond.kl->Vz, r, KronPrecond.pinv, f);
+    } else if (!pois_kron_gamma_fold(KronPrecond.kl, r, KronPrecond.pinv, 1, f)) {
+        // fallback (not expected: the basis is the Gamma plane-wave basis in index order): complex Kronecker products
+        double _Complex *rc = (double _Complex *) malloc(sizeof(double _Complex) * Nd);
+        double _Complex *fc = (double _Complex *) malloc(sizeof(double _Complex) * Nd);
+        assert(rc != NULL && fc != NULL);
+        for (int i = 0; i < Nd; i++) rc[i] = r[i];
+        LAP_KRON_COMPLEX(nx, ny, nz, KronPrecond.kl->Vx_kpt, KronPrecond.kl->Vy_kpt, KronPrecond.kl->Vz_kpt,
+                         KronPrecond.kl->VyH_kpt, KronPrecond.kl->VzH_kpt, rc, KronPrecond.pinv, fc);
+        for (int i = 0; i < Nd; i++) f[i] = creal(fc[i]);
+        free(rc); free(fc);
     }
 }
 

@@ -39,7 +39,7 @@ void AAR(
     void (*res_fun)(SPARC_OBJ *,int,double,double *,double*,double*,MPI_Comm,double*),  
     void (*precond_fun)(SPARC_OBJ *,int,double,double *,double*,MPI_Comm), double c, 
     int N, double *x, double *b, double omega, double beta, int m, int p, double tol, 
-    int max_iter, MPI_Comm comm
+    int max_iter, MPI_Comm comm, int check_every_iter
 )
 {
 #define X(i,j) X[(j)*N+(i)]
@@ -138,6 +138,7 @@ void AAR(
             tt2 = MPI_Wtime();
             ttot2 += (tt2 - tt1);
             ttot3 += t_anderson;
+            if (check_every_iter) Vector2Norm(r, N, &r_2norm, comm); // r_2norm = ||r||
         }
         iter_count++;
     }

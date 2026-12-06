@@ -28,7 +28,7 @@ double find_r0ab(int atomNumI, int atomNumJ) {
     	first = atomNumI;
         second = atomNumJ;
     }
-	double value[4466] = { 0.0,
+	static const double value[4466] = { 0.0,
 		2.1823	,	1.8547	,	1.7347	,	2.9086	,	2.5732	,
 		3.4956	,	2.355	,	2.5095	,	2.9802	,	3.0982	,
 		2.5141	,	2.3917	,	2.9977	,	2.9484	,	3.216	,
